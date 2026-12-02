@@ -819,6 +819,42 @@
   }
 </style>
 <script>
+/* (سرعة) وضع الاستضافة على GitHub: إن كان REPORTS_API_URL غير فارغ وكانت الصفحة خارج Apps Script،
+   نحاكي google.script.run بطلبات إلى خادم التقارير. داخل Apps Script لا يتغير شيء. */
+window.REPORTS_API_URL = "https://script.google.com/macros/s/AKfycbzNVNtwVgTWxABKbAsIwotchBIapJRkOwJq7QeBdKYtx3dmgkwidhFJfG2nA03nS0Ub/exec";
+(function () {
+  const API = window.REPORTS_API_URL;
+  if (!API || (window.google && window.google.script && window.google.script.run)) return;
+  function mk() {
+    let ok = null, bad = null;
+    const P = new Proxy({}, { get: function (t, k) {
+      if (k === "withSuccessHandler") return function (f) { ok = f; return P; };
+      if (k === "withFailureHandler") return function (f) { bad = f; return P; };
+      if (k === "withUserObject") return function () { return P; };
+      return function () {
+        const args = Array.prototype.slice.call(arguments);
+        fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ fn: String(k), args: args }) })
+          .then(function (r) { return r.json(); })
+          .then(function (r) {
+            if (r && r.ok) { if (ok) ok(r.result); }
+            else if (bad) bad({ message: (r && r.error) || "Request failed." });
+          })
+          .catch(function (e) { if (bad) bad({ message: (e && e.message) || "Network error." }); });
+      };
+    } });
+    return P;
+  }
+  window.google = { script: {
+    get run() { return mk(); },
+    url: { getLocation: function (cb) {
+      const q = {}; new URLSearchParams(window.location.search).forEach(function (v, k) { q[k] = v; });
+      cb({ parameter: q, parameters: {}, hash: (window.location.hash || "").replace(/^#/, ""), queryString: window.location.search.replace(/^\?/, "") });
+    } },
+    history: { replace: function () { try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch (e) {} } }
+  } };
+})();
+</script>
+<script>
 /* ==========================================================================
    النصوص: عربي / إنجليزي (تبديل فوري بزر اللغة)
    ========================================================================== */
@@ -1048,7 +1084,7 @@ function submitAdminLogin() {
     .withSuccessHandler(function (model) {
       authState.submitting = false;
       authState.error = "";
-      authState.session = { role: "admin", pin: pin };
+      authState.session = { role: "admin", pin: (authState.tkey || "") + "|" + pin };
       authState.password = "";
       applyModelPayload(model);
       renderAll();
@@ -1059,7 +1095,7 @@ function submitAdminLogin() {
       authState.error = t("authErrFailed") + ": " + ((err && err.message) ? err.message : String(err));
       renderAuthUI();
     })
-    .api_getFullReportModelForAdmin(pin);
+    .api_getFullReportModelForAdmin((authState.tkey || "") + "|" + pin);
 }
 
 function submitParentLogin() {
@@ -1254,22 +1290,26 @@ function renderAuthUI() {
 // واجهتان منفصلتان تمامًا: الرابط العادي = ولي الأمر فقط، والرابط نفسه مع ?page=teacher = المعلم فقط.
 // (هذا فصل في الواجهة فقط؛ الأمان على الخادم عبر التحقق من الهوية في كل دالة.)
 function resolveEntryMode() {
-  const set = function (p) {
+  const set = function (p, k) {
     const v = String(p || "").toLowerCase();
-    authState.activeTab = (v === "teacher" || v === "admin") ? "admin" : "parent";
+    k = String(k || "");
+    // واجهة المعلم لا تظهر إلا إذا حمل الرابط المفتاح الخاص؛ غير ذلك تبقى واجهة ولي الأمر
+    authState.tkey = /^[A-Za-z0-9]{16,64}$/.test(k) ? k : "";
+    authState.activeTab = ((v === "teacher" || v === "admin") && authState.tkey) ? "admin" : "parent";
     authState.modeReady = true;
     renderAuthUI();
   };
   try {
     if (typeof google !== "undefined" && google.script && google.script.url && google.script.url.getLocation) {
       google.script.url.getLocation(function (loc) {
-        const v = loc && loc.parameter ? loc.parameter.page : "";
-        set(Array.isArray(v) ? v[0] : v);
+        const pr = loc && loc.parameter ? loc.parameter : {};
+        const v = pr.page, k = pr.k;
+        set(Array.isArray(v) ? v[0] : v, Array.isArray(k) ? k[0] : k);
       });
       return;
     }
   } catch (e) { /* نكمل بالطريقة الاحتياطية */ }
-  try { set(new URLSearchParams(window.location.search).get("page")); } catch (e) { set(""); }
+  try { const q = new URLSearchParams(window.location.search); set(q.get("page"), q.get("k")); } catch (e) { set("", ""); }
 }
 
 /* ==========================================================================
@@ -4656,7 +4696,7 @@ function loadModel(isRefresh) {
       .withFailureHandler(function (err) {
         refreshFailed(err, isRefresh === true);
       })
-      .api_getParentReportModel(authState.session.username, authState.session.password);
+      .api_getParentReportModel(authState.session.username, authState.session.password, isRefresh === true);
     return;
   }
   google.script.run
@@ -4669,7 +4709,7 @@ function loadModel(isRefresh) {
     .withFailureHandler(function (err) {
       refreshFailed(err, isRefresh === true);
     })
-    .api_getFullReportModelForAdmin(authState.session.pin);
+    .api_getFullReportModelForAdmin(authState.session.pin, isRefresh === true);
 }
 
 /* ---- زر التحديث: يعيد كل ما تحمّله الصفحة (النموذج، السلوك، الفترات والإعدادات، الشعار والصور) ---- */
@@ -5508,6 +5548,16 @@ renderAll();
   if (typeof google === "undefined" || !google.script || !google.script.run) return;
   let portalUrl = "";
 
+  // شاشة انتظار فورية: لا تظهر واجهة الدخول للحظات قبل الدخول من البوابة
+  const waitEl = document.createElement("div");
+  waitEl.id = "portalWait";
+  waitEl.setAttribute("dir", "rtl");
+  waitEl.style.cssText = "position:fixed;inset:0;z-index:9500;display:grid;place-items:center;text-align:center;background:linear-gradient(135deg,#0E7490,#4338CA 55%,#A21CAF);color:#fff;font:700 20px system-ui,Tahoma,sans-serif;";
+  waitEl.innerHTML = '<div><div style="font-size:46px;margin-bottom:10px">⏳</div>' + (document.documentElement.lang === "en" ? "Loading…" : "جارٍ التحميل…") + '</div>';
+  document.body.appendChild(waitEl);
+  function waitOff() { try { waitEl.remove(); } catch (e) {} }
+  setTimeout(waitOff, 25000);   // أمان: لا تبقى الشاشة أكثر من ذلك
+
   function homeBtn() {
     if (!portalUrl || document.getElementById("portalHomeBtn")) return;
     const b = document.createElement("button");
@@ -5527,40 +5577,54 @@ renderAll();
     try { google.script.history.replace(null, {}, ""); } catch (e) {}   // نحذف الرمز من شريط العنوان
     authState.submitting = true;
     authState.error = "";
-    renderAuthUI();
     google.script.run
       .withSuccessHandler(function (r) {
         authState.submitting = false;
         if (!r || !r.ok) {
+          waitOff();
           authState.error = (r && r.msg) || t("authErrFailed");
           renderAuthUI();
           return;
         }
         if (r.portalUrl) portalUrl = r.portalUrl;
         authState.error = "";
+        let call;
         if (r.role === "admin") {
           authState.activeTab = "admin";
           authState.session = { role: "admin", pin: r.pin };
+          call = function (run) { return run.api_getFullReportModelForAdmin(r.pin); };
         } else {
           authState.username = r.username;
           authState.session = { role: "parent", username: r.username, password: r.password };
+          call = function (run) { return run.api_getParentReportModel(r.username, r.password); };
         }
         authState.password = "";
-        applyModelPayload(r.model);
+        // الدفعة الأولى: الواجهة تظهر فورًا مع مؤشر تحميل، والبيانات تأتي في الخلفية
+        state.model = null; state.loading = true; state.error = "";
         renderAll();
-        loadBehavior(false);
         homeBtn();
+        waitOff();
+        call(google.script.run
+          .withSuccessHandler(function (model) {
+            applyModelPayload(model);
+            renderAll();
+            loadBehavior(false);
+          })
+          .withFailureHandler(function (err) {
+            state.loading = false;
+            state.error = (err && err.message) ? err.message : String(err);
+            renderAll();
+          }));
       })
       .withFailureHandler(function (err) {
         authState.submitting = false;
         authState.error = t("authErrFailed") + ": " + ((err && err.message) ? err.message : String(err));
+        waitOff();
         renderAuthUI();
       })
-      .api_portalEnter(code);
+      .api_portalSession(code);
   }
 
-  google.script.run.withSuccessHandler(function (u) { portalUrl = u || ""; }).api_portalUrl();
-  // الزر يظهر بعد الدخول (ولي الأمر أو المعلم) ويختفي عند الخروج
   setInterval(function () {
     const on = !!(portalUrl && authState.session && (authState.session.role === "parent" || authState.session.role === "admin"));
     const b = document.getElementById("portalHomeBtn");
@@ -5571,9 +5635,9 @@ renderAll();
   try {
     google.script.url.getLocation(function (loc) {
       const m = /(?:^#?|&)sso=([a-f0-9]{64})/.exec((loc && loc.hash) || "");
-      if (m && !authState.session) enter(m[1]);
+      if (m && !authState.session) enter(m[1]); else waitOff();
     });
-  } catch (e) {}
+  } catch (e) { waitOff(); }
 })();
 </script>
 
