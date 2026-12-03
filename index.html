@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <base target="_blank">
 <title>تقارير الأداء الدراسي</title>
+<script>try { if (/(?:^#?|&)sso=[a-f0-9]{64}/.test(location.hash)) document.documentElement.className += " via-portal"; } catch (e) {}</script>
+<style>
+  /* شاشة الانتظار تظهر من أول رسم للصفحة عند القدوم من البوابة، فلا تُرى واجهة الدخول ولا الهيكل لحظة */
+  #portalWait { display: none; position: fixed; inset: 0; z-index: 9500; place-items: center; text-align: center; background: linear-gradient(135deg,#0E7490,#4338CA 55%,#A21CAF); color: #fff; font: 700 20px system-ui, Tahoma, sans-serif; }
+  .via-portal #portalWait { display: grid; }
+</style>
 <style>
   /* التخطيط: ترويسة، شريط تبويبات، شريط تصفية مشترك، ثم محتوى التبويب. الألوان كلها رموز تتبدل في الوضع الداكن. */
   :root {
@@ -582,6 +588,7 @@
 </style>
 </head>
 <body>
+<div id="portalWait" dir="rtl"><div><div style="font-size:46px;margin-bottom:10px">⏳</div>جارٍ التحميل…</div></div>
 <div class="wrap">
   <header class="top">
     <div class="top-brand">
@@ -5638,12 +5645,12 @@ renderAll();
   let portalUrl = "";
 
   // شاشة انتظار فورية: لا تظهر واجهة الدخول للحظات قبل الدخول من البوابة
-  const waitEl = document.createElement("div");
+  const waitEl = document.getElementById("portalWait") || document.createElement("div");
   waitEl.id = "portalWait";
   waitEl.setAttribute("dir", "rtl");
   waitEl.style.cssText = "position:fixed;inset:0;z-index:9500;display:grid;place-items:center;text-align:center;background:linear-gradient(135deg,#0E7490,#4338CA 55%,#A21CAF);color:#fff;font:700 20px system-ui,Tahoma,sans-serif;";
   waitEl.innerHTML = '<div><div style="font-size:46px;margin-bottom:10px">⏳</div>' + (document.documentElement.lang === "en" ? "Loading…" : "جارٍ التحميل…") + '</div>';
-  document.body.appendChild(waitEl);
+  if (!waitEl.parentNode) document.body.appendChild(waitEl);
   // شريط قياس الزمن: يظهر فقط بعد فتح الصفحة مرة بـ ?debug=1 (يُحفظ على الجهاز؛ ?debug=0 يلغيه)
   function dbgBar() {
     let on = false;
@@ -5742,17 +5749,19 @@ renderAll();
         state.model = null; state.loading = true; state.error = "";
         renderAll();
         homeBtn();
-        waitOff();
+        // شاشة الانتظار تبقى حتى تصل البيانات: لا تظهر واجهة فارغة ثم مؤشر تحميل ثم التقارير
         call(google.script.run
           .withSuccessHandler(function (model) {
             applyModelPayload(model);
             renderAll();
+            waitOff();
             loadBehavior(false);
           })
           .withFailureHandler(function (err) {
             state.loading = false;
             state.error = (err && err.message) ? err.message : String(err);
             renderAll();
+            waitOff();
           }));
       })
       .withFailureHandler(function (err) {
