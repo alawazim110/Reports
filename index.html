@@ -5715,6 +5715,24 @@ renderAll();
           authState.error = ""; authState.password = "";
           if (r.role === "admin") { authState.activeTab = "admin"; authState.session = { role: "admin", pin: r.pin }; }
           else { authState.username = r.username; authState.session = { role: "parent", username: r.username, password: r.password }; }
+          if (!r.model) {
+            // الدخول نجح لكن تحميل البيانات تعثّر: نعيد المحاولة تلقائيًا (حتى 3 مرات) بنفس البيانات، دون أن يضيع رمز البوابة
+            let tries = 0;
+            const again = function (lastErr) {
+              if (tries >= 3) {
+                authState.session = null; waitOff();
+                authState.error = t("authErrFailed") + ": " + errHint(lastErr || r.modelError || "");
+                renderAuthUI(); return;
+              }
+              tries++;
+              const run = google.script.run
+                .withSuccessHandler(function (model) { applyModelPayload(model); renderAll(); homeBtn(); waitOff(); loadBehavior(false); dbg("اكتمل بعد إعادة المحاولة " + tries); })
+                .withFailureHandler(function (err) { setTimeout(function () { again((err && err.message) ? err.message : String(err)); }, 1500 * tries); });
+              if (r.role === "admin") run.api_getFullReportModelForAdmin(r.pin); else run.api_getParentReportModel(r.username, r.password);
+            };
+            again(r.modelError);
+            return;
+          }
           applyModelPayload(r.model);
           renderAll(); homeBtn(); waitOff(); loadBehavior(false);
           dbg("اكتمل العرض: " + Math.round(performance.now() - T0) + "ms");
