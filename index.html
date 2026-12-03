@@ -10,6 +10,10 @@
   /* شاشة الانتظار تظهر من أول رسم للصفحة عند القدوم من البوابة، فلا تُرى واجهة الدخول ولا الهيكل لحظة */
   #portalWait { display: none; position: fixed; inset: 0; z-index: 9500; place-items: center; text-align: center; background: linear-gradient(135deg,#0E7490,#4338CA 55%,#A21CAF); color: #fff; font: 700 20px system-ui, Tahoma, sans-serif; }
   .via-portal #portalWait { display: grid; }
+  /* منع أي وميض أبيض بين صفحة انتظار البوابة وهذه الصفحة */
+  .via-portal, .via-portal body { background: linear-gradient(135deg,#0E7490,#4338CA 55%,#A21CAF) fixed !important; }
+  .via-portal .wrap { visibility: hidden; }
+  .via-portal.portal-ready .wrap { visibility: visible; }
 </style>
 <style>
   /* التخطيط: ترويسة، شريط تبويبات، شريط تصفية مشترك، ثم محتوى التبويب. الألوان كلها رموز تتبدل في الوضع الداكن. */
@@ -5667,7 +5671,7 @@ renderAll();
       el.textContent += msg + "\n";
     };
   }
-  function waitOff() { try { waitEl.remove(); } catch (e) {} }
+  function waitOff() { try { waitEl.remove(); } catch (e) {} try { document.documentElement.className += " portal-ready"; } catch (e) {} }
   setTimeout(waitOff, 25000);   // أمان: لا تبقى الشاشة أكثر من ذلك
 
   function homeBtn() {
