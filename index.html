@@ -1381,7 +1381,10 @@ function resolveEntryMode() {
     k = String(k || "");
     // واجهة المعلم لا تظهر إلا إذا حمل الرابط المفتاح الخاص؛ غير ذلك تبقى واجهة ولي الأمر
     authState.tkey = /^[A-Za-z0-9]{16,64}$/.test(k) ? k : "";
-    authState.activeTab = ((v === "teacher" || v === "admin") && authState.tkey) ? "admin" : "parent";
+    // القادم من البوابة (#sso=) لا يحمل المفتاح في الرابط: الخادم يضيفه بعد أن تتحقق البوابة من المعلم، فتُعرض واجهة المعلم ولا تظهر واجهة الطالب
+    let viaPortal = false;
+    try { viaPortal = /(?:^#?|&)sso=[a-f0-9]{64}/.test(String(window.location.hash || "")); } catch (e) {}
+    authState.activeTab = ((v === "teacher" || v === "admin") && (authState.tkey || viaPortal)) ? "admin" : "parent";
     authState.modeReady = true;
     renderAuthUI();
   };
@@ -5770,5 +5773,4 @@ renderAll();
 </script>
 
 </body>
-
 </html>
