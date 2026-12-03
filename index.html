@@ -5679,6 +5679,14 @@ renderAll();
     tools.insertBefore(b, tools.firstChild);
   }
 
+  function errHint(m) {
+    m = String(m || "");
+    if (/Unknown function/i.test(m)) return m + " — نسخة الخادم قديمة: انشر نسخة جديدة من مشروع التقارير (Deploy ← Manage deployments ← Edit ← New version).";
+    if (/غير مصرّح|Unauthorized/i.test(m)) return m + " — تحقق من مفتاح المعلم: شغّل setupTeacherKey في مشروع التقارير ثم انشر نسخة جديدة.";
+    if (/UrlFetchApp|permission|authoriz/i.test(m)) return m + " — شغّل أي دالة في مشروع التقارير من المحرر ووافق على الصلاحيات ثم انشر نسخة جديدة.";
+    return m;
+  }
+
   function enter(code) {
     try { google.script.history.replace(null, {}, ""); } catch (e) {}   // نحذف الرمز من شريط العنوان
     authState.submitting = true;
@@ -5702,7 +5710,7 @@ renderAll();
         })
         .withFailureHandler(function (err) {
           authState.submitting = false; waitOff();
-          authState.error = t("authErrFailed") + ": " + ((err && err.message) ? err.message : String(err));
+          authState.error = t("authErrFailed") + ": " + errHint((err && err.message) ? err.message : String(err));
           renderAuthUI();
         })
         .api_portalEnter(code);
